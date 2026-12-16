@@ -70,13 +70,24 @@ def write_image_verified(transport: duml.Transport, node: str, data: bytes) -> s
     """
     want = sha256(data)
     _set_block_ro(transport, node, False)          # setrw
+    ro_restored = False
     try:
         transport.write_partition(node, data)
     finally:
+        # Best-effort restore RO even if the write raised. If the write raised, that
+        # exception propagates out of this `finally` and the check below is skipped;
+        # if the write succeeded but RO could not be restored, surface it rather than
+        # silently returning "verified" with the device left writable.
         try:
-            _set_block_ro(transport, node, True)   # always restore RO, even on failure
+            _set_block_ro(transport, node, True)
+            ro_restored = True
         except duml.TransportError:
-            pass
+            ro_restored = False
+    if not ro_restored:
+        raise duml.TransportError(
+            f"wrote {node} but could not restore its read-only flag — the device is left WRITABLE. "
+            f"Run `blockdev --setro {node}`, re-verify, and do not reboot until it is read-only."
+        )
     got = readback_sha(transport, node, len(data))
     if got != want:
         raise duml.TransportError(

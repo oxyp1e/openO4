@@ -2,8 +2,12 @@
 
 This is the rollback that every write depends on, so it is deliberately strict:
 it refuses on an unrecognized unit, refuses to overwrite an existing file, reads
-the whole partition, and writes a sidecar `.meta.json` so `restore`/`install` can
-later confirm the image belongs to this unit and slot.
+the whole partition, and writes a sidecar `.meta.json` recording the image's
+provenance (node, slot, size, sha256, masked USB ids) for your reference.
+
+Note: `restore`/`install` validate an image by its size and structure (a valid
+vendor filesystem), not by reading this meta — so the sidecar is informational,
+not a cross-unit safety check.
 """
 
 from __future__ import annotations
