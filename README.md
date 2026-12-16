@@ -59,9 +59,17 @@ path is not yet. Treat every other command as absent until it lands.
 
 ## How it works
 
-See [`docs/mechanism.md`](docs/mechanism.md) (what the edit is) and [`docs/method.md`](docs/method.md) (the
-repeatable method + the SELinux gotchas). TL;DR: `/vendor/etc/init/init.e3t.usb.rc` gets one added init service
-that runs the proven runtime ADB-enable at boot.
+`/vendor/etc/init/init.e3t.usb.rc` gets one added init service that runs the proven runtime ADB-enable
+at boot; `/vendor/bin/usb_adb_boot.sh` is the script it runs. `/system` is never touched — it is
+dm-verity sealed with a key nobody here has.
+
+Device access is a two-hop channel (DUML to start a shell, then TCP to use it). Both are documented:
+
+- [`docs/transport.md`](docs/transport.md) — the channel: DUML framing, partition I/O, port discovery, teardown
+- [`docs/detect-status.md`](docs/detect-status.md) — the read-only commands: queries, the fail-closed gate, exit codes
+
+`docs/mechanism.md` and `docs/method.md` are referenced by earlier revisions of this README and are
+**not written yet** — that write-up is part of the later phases.
 
 ## Scope & limits
 

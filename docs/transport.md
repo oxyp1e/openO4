@@ -12,9 +12,13 @@ host                         unit
 ────                         ────
 pyusb  ── bulk 0x04/0x85 ──► DUML (cmd_set 0x19 / cmd_id 0x31)
                                └─ runs one shell string, uid 0, ≤255 bytes
-                                  └─ starts: busybox nc -l -p 4444 -e /system/bin/sh
-TCP    ── 192.168.42.2:4444 ─► that shell  (persistent, uid 0, u:r:dji_services:s0)
+                                  └─ starts: sh -c 'while true; do busybox nc -l -p PORT
+                                                     -e /system/bin/sh; sleep 1; done' o4ctl-PORT
+TCP    ── 192.168.42.2:PORT ─► that shell  (uid 0, u:r:dji_services:s0)
 ```
+
+`PORT` is discovered, not fixed — see [Ports](#ports). The loop and its `o4ctl-PORT` tag exist so the
+listener can be stopped again — see [Teardown](#teardown).
 
 The DUML hop is used **only** to (re)spawn the listener. Its command limit and hex-encoded ack
 replies make it useless for bulk data. All commands and all partition I/O go over the TCP shell.
@@ -159,3 +163,9 @@ Live, read-only smoke (needs the unit, pyusb access, and the host RNDIS address)
 python3 tools/smoke_transport.py                                # proves discovery + shell + read
 python3 tools/smoke_transport.py --expect-image vendor.img      # also compares the bytes
 ```
+
+## Consumers
+
+`openo4 detect` and `openo4 status` are the first real consumers: both go through `open_transport()`
+and `run()`, and both were exercised live. See [`detect-status.md`](detect-status.md) for what they
+check and what a refusal means.
