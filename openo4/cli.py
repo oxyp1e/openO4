@@ -22,17 +22,12 @@ from __future__ import annotations
 import argparse
 import sys
 
-from . import __version__, device, duml
+from . import __version__, backup, build, device, duml, install, ops, restore
 
-RISK_ACK = "I ACCEPT THE BRICK RISK"
-
-
-def _todo(name: str) -> int:
-    print(f"openo4 {name}: not yet implemented (scaffold).", file=sys.stderr)
-    return 2
+RISK_ACK = install.RISK_ACK
 
 
-# --- command handlers (stubs; filled in phases 1-3) ---
+# --- command handlers ---
 
 def cmd_detect(args: argparse.Namespace) -> int:
     """Identify the unit and print a fail-closed verdict. Read-only."""
@@ -110,30 +105,105 @@ def _open() -> "duml.Transport | None":
         return None
 
 
+def _device_op(fn) -> int:
+    """Open the transport, run fn(transport), map the standard failures to exit codes."""
+    transport = _open()
+    if transport is None:
+        return 1
+    try:
+        fn(transport)
+        return 0
+    except ops.Refused as e:
+        print("\nREFUSED — this unit is outside the tested surface:", file=sys.stderr)
+        for why in e.reasons:
+            print(f"  - {why}", file=sys.stderr)
+        return 3
+    except duml.TransportError as e:
+        print(f"openo4: {e}", file=sys.stderr)
+        return 1
+    finally:
+        transport.close()
+
+
 def cmd_shell(args: argparse.Namespace) -> int:
-    # Phase 1: DUML RCE shell (interactive or one-shot --).
-    return _todo("shell")
+    """uid-0 shell over DUML: one-shot (`shell -- id`) or interactive."""
+    def go(t: duml.Transport) -> None:
+        if args.command:
+            out = t.run(" ".join(args.command), timeout=120.0)
+            if out:
+                print(out)
+            return
+        print("openo4 shell (uid-0, DUML). 'exit' or Ctrl-D to quit.")
+        while True:
+            try:
+                line = input("o4# ")
+            except EOFError:
+                print()
+                return
+            if line.strip() in {"exit", "quit"}:
+                return
+            if not line.strip():
+                continue
+            out = t.run(line, timeout=120.0)
+            if out:
+                print(out)
+    return _device_op(go)
 
 
 def cmd_backup(args: argparse.Namespace) -> int:
-    # Phase 2: dump mmcblk0p<active vendor> -> FILE, verify size+hash. Refuse to overwrite.
-    return _todo("backup")
+    def go(t: duml.Transport) -> None:
+        print("reading the whole vendor partition over the shell — this takes a while...")
+        r = backup.run_backup(t, args.out)
+        print(f"  node   : {r.node} (slot {r.slot})")
+        print(f"  size   : {r.size} bytes")
+        print(f"  sha256 : {r.sha256}")
+        print(f"  saved  : {r.path}")
+        print(f"  meta   : {r.meta_path}")
+        print("\nKeep this image — it is your rollback (`openo4 restore <file>`).")
+    return _device_op(go)
 
 
 def cmd_restore(args: argparse.Namespace) -> int:
-    # Phase 2: setrw -> dd FILE -> setro -> readback-verify. The bulletproof rollback.
-    return _todo("restore")
+    def go(t: duml.Transport) -> None:
+        print(f"restoring {args.image}: setrw -> write -> setro -> readback-verify ...")
+        r = restore.run_restore(t, args.image)
+        print(f"  node   : {r.node}")
+        print(f"  sha256 : {r.sha256}  (readback-verified)")
+        print("\nRestore verified on the partition. Reboot the unit to boot it.")
+    return _device_op(go)
 
 
 def cmd_build(args: argparse.Namespace) -> int:
-    # Phase 3: debugfs-modify a copy of the stock vendor image (offline). Tree-diff verified.
-    return _todo("build")
+    """Offline: produce the persistence image from a stock vendor.img. No device."""
+    try:
+        r = build.build_persistence_image(args.stock, args.out)
+    except build.BuildError as e:
+        print(f"openo4 build: {e}", file=sys.stderr)
+        return 1
+    print(f"built persistence image from {args.stock}")
+    print(f"  out     : {r.out_path}")
+    print(f"  sha256  : {r.sha256}")
+    print(f"  changed : {', '.join(r.changed_files)}")
+    return 0
 
 
 def cmd_install(args: argparse.Namespace) -> int:
-    # Phase 3: gate -> require backup -> build -> (dry-run shows plan) -> write -> readback-verify
-    #          -> reboot only on match -> confirm across boot. Requires --yes + typed RISK_ACK.
-    return _todo("install")
+    def go(t: duml.Transport) -> None:
+        r = install.run_install(t, args.backup, dry_run=args.dry_run, ack=args.ack)
+        p = r.plan
+        print("plan:")
+        print(f"  partition  : {p.node} ({p.size} bytes)")
+        print(f"  backup     : {p.backup_path}  sha {p.backup_sha256}")
+        print(f"  persistence: sha {p.image_sha256}")
+        print(f"  changes    : {', '.join(p.changed_files)}")
+        if r.dry_run:
+            print("\nDRY RUN — nothing was written.")
+            print(f'  to install: openo4 install --backup {p.backup_path} --yes --ack "{RISK_ACK}"')
+            print("  WARNING: no recovery from a full boot brick. See SAFETY.md.")
+        else:
+            print(f"\nWRITTEN + readback-verified: sha {r.written_sha256}")
+            print("Reboot triggered. After the unit is back (~60-90s): `openo4 status` to confirm.")
+    return _device_op(go)
 
 
 def build_parser() -> argparse.ArgumentParser:
