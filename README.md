@@ -71,6 +71,7 @@ Device access is a two-hop channel (DUML to start a shell, then TCP to use it). 
 
 - [`docs/transport.md`](docs/transport.md) — the channel: DUML framing, partition I/O, port discovery, teardown
 - [`docs/detect-status.md`](docs/detect-status.md) — the read-only commands: queries, the fail-closed gate, exit codes
+- [`docs/install.md`](docs/install.md) — the write commands: backup/restore/install, the safe-write + recovery-first flow
 
 `docs/mechanism.md` and `docs/method.md` are referenced by earlier revisions of this README and are
 **not written yet** — that write-up is part of the later phases.
