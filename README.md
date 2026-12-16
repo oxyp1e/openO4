@@ -45,17 +45,21 @@ openo4 restore stock.img
 
 ## What works today
 
-Honest status — this is a scaffold being filled in, phase by phase:
+Honest status — every command is implemented and exercised on the one bench unit:
 
 | Command | State |
 |---|---|
-| `detect` | **implemented** — read-only identity + fail-closed gate |
-| `status` | **implemented** — read-only persistence / adb / SELinux / verity report |
-| `shell`, `backup`, `restore`, `build`, `install` | not implemented yet (they exit with `not yet implemented (scaffold)`) |
+| `detect` / `status` | read-only identity, fail-closed gate, persistence/adb/selinux/verity report — **verified live** |
+| `shell` | uid-0 DUML shell (one-shot or interactive) |
+| `backup` | full `read_partition` + size/hash verify + sidecar meta — **verified live** (full 64 MiB read) |
+| `restore` | `setrw` → write → `setro` → readback hash-verify — **verified live** (idempotent round-trip) |
+| `build` | offline `debugfs` image build + structural gate + tree-diff — **verified** |
+| `install` | gate → backup check → build → dry-run → `--ack`-gated write → verify → reboot — **verified live, full flow** |
 
-`detect` and `status` are verified against the bench unit over the DUML transport
-(see [`docs/transport.md`](docs/transport.md)); the transport's read path is verified live, its **write**
-path is not yet. Treat every other command as absent until it lands.
+Verified on firmware `01.00.04.00`, one unit (see [`COMPAT.md`](COMPAT.md) and the "Verified live" sections of
+[`docs/transport.md`](docs/transport.md) / [`docs/detect-status.md`](docs/detect-status.md)). The read and
+write paths, the `nc | dd` write composition, and a full `install`→reboot→`status` cycle have all run live.
+Everything stays fail-closed on any unit/firmware outside that one tested surface.
 
 ## How it works
 
