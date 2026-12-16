@@ -143,22 +143,29 @@ def build_persistence_image(stock_img: str, out_img: str) -> BuildResult:
         with open(rc_new, "a") as f:
             f.write("\n" + stanza.rstrip() + "\n")
 
-        # Apply all edits in one writable debugfs session.
+        # Apply all edits in one writable debugfs session. The timestamp zeroing
+        # (inode a/m/c/crtime, superblock write-time) makes the build byte-reproducible:
+        # same stock image -> same persistence image, so it can be verified by hash.
+        def _zero_times(path: str) -> str:
+            return "".join(f"sif {path} {field} 0\n" for field in ("atime", "mtime", "ctime", "crtime"))
+
         script = """\
 write {script_src} {sp}
 sif {sp} mode 0100755
 sif {sp} uid 0
 sif {sp} gid 0
 ea_set -f {lbl_script} {sp} security.selinux
-rm {rp}
+{zero_script}rm {rp}
 write {rc_new} {rp}
 sif {rp} mode 0100644
 sif {rp} uid 0
 sif {rp} gid 0
 ea_set -f {lbl_rc} {rp} security.selinux
+{zero_rc}ssv wtime 0
 quit
 """.format(script_src=script_src, sp=SCRIPT_PATH, lbl_script=lbl_script,
-           rp=RC_PATH, rc_new=rc_new, lbl_rc=lbl_rc)
+           rp=RC_PATH, rc_new=rc_new, lbl_rc=lbl_rc,
+           zero_script=_zero_times(SCRIPT_PATH), zero_rc=_zero_times(RC_PATH))
         p = subprocess.run(["debugfs", "-w", out_img], input=script,
                            text=True, capture_output=True, timeout=120)
         if p.returncode != 0:
