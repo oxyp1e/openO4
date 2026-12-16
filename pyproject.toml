@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openo4"
+version = "0.0.1"
+description = "Recovery-first CLI for persistent root ADB on a DJI O4 Lite (ZA530) air unit you own"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "oxyp1e" }]
+keywords = ["dji", "o4", "za530", "fpv", "adb", "duml"]
+dependencies = [
+    "pyusb>=1.2",
+]
+
+[project.urls]
+Homepage = "https://github.com/oxyp1e/openO4"
+
+[project.scripts]
+openo4 = "openo4.cli:main"
+
+[tool.setuptools]
+packages = ["openo4"]

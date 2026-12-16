@@ -1,0 +1,30 @@
+# NEVER commit firmware, device images, backups, or anything unit-specific/sensitive
+*.img
+*.bin
+*.pac
+backups/
+dumps/
+*-vendor*.img
+stock*.img
+
+# Secrets / local config
+.env
+*.key
+*.pem
+.secrets/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.eggs/
+
+# OS / editor
+.DS_Store
+*.swp
+.idea/
+.vscode/
