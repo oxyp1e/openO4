@@ -9,6 +9,8 @@ the `setrw`/`setro` bracket, the size check, and the read-back verification live
 from __future__ import annotations
 
 import hashlib
+import json
+import os
 
 from . import device, duml
 
@@ -34,6 +36,57 @@ def require_recognized(transport: duml.Transport) -> device.Identity:
     if not ident.vendor_node:
         raise Refused([f"could not resolve the vendor node for slot {ident.slot!r}"])
     return ident
+
+
+def check_meta_matches(image_path: str, ident: device.Identity) -> None:
+    """Refuse an image whose sidecar meta says it came from a DIFFERENT unit or slot.
+
+    `backup` writes `<image>.meta.json` recording the capture's provenance. If that
+    sidecar is present we cross-check it against the unit we are about to write, so a
+    backup taken from one unit/slot cannot be pushed to another by mistake.
+
+    The meta is optional: a missing sidecar is NOT an error (return silently). When it
+    is present we check only the keys that are present, and compare on the identity
+    axes that actually distinguish units — the active `slot`, and the MASKED USB
+    product (iProduct embeds the production serial, so the masked form is the stable,
+    non-leaky per-unit id). We deliberately do NOT gate on `product` (every unit of
+    this model shares `e3t_za530`) nor on any raw/un-masked serial.
+
+    Raises `Refused` on a genuine unit/slot mismatch, and `duml.TransportError` on a
+    sidecar that exists but cannot be read as JSON (so a corrupt meta is a clear error,
+    not a bare crash).
+    """
+    meta_path = image_path + ".meta.json"
+    if not os.path.exists(meta_path):
+        return  # meta is optional; absence is not an error.
+    try:
+        with open(meta_path) as f:
+            meta = json.load(f)
+    except (OSError, ValueError) as e:
+        raise duml.TransportError(
+            f"backup sidecar meta is unreadable: {meta_path}: {e}"
+        ) from e
+    if not isinstance(meta, dict):
+        raise duml.TransportError(
+            f"backup sidecar meta is not a JSON object: {meta_path}"
+        )
+
+    reasons: list[str] = []
+    if "slot" in meta and meta["slot"] != ident.slot:
+        reasons.append(
+            f"backup was captured from slot {meta['slot']!r}, but this unit's active "
+            f"slot is {ident.slot!r} — refusing to write a backup from another slot"
+        )
+    meta_product = meta.get("usb_product_masked")
+    if meta_product is not None:
+        unit_product = device.mask_product(ident.usb_product)
+        if meta_product != unit_product:
+            reasons.append(
+                f"backup was captured from USB product {meta_product!r}, but this unit "
+                f"is {unit_product!r} — refusing to write a backup from another unit"
+            )
+    if reasons:
+        raise Refused(reasons)
 
 
 def partition_size(transport: duml.Transport, node: str) -> int:

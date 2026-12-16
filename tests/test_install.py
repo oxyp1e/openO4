@@ -8,13 +8,14 @@ in-memory transport (see `_fakes.py`) stands in for the device.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import tempfile
 import unittest
 from unittest import mock
 
-from openo4 import build, duml, install, ops
+from openo4 import build, device, duml, install, ops
 from tests._fakes import BlockFakeTransport, VENDOR_NODE
 
 PART_SIZE = 4096
@@ -49,6 +50,15 @@ class InstallTests(unittest.TestCase):
         with open(self.backup, "wb") as f:
             f.write(data)
 
+    def _write_meta(self, meta) -> None:
+        """Write a sidecar `<backup>.meta.json`. `meta` is a dict (JSON) or raw str."""
+        with open(self.backup + ".meta.json", "w") as f:
+            f.write(meta if isinstance(meta, str) else json.dumps(meta))
+
+    # The default bench unit: slot "2", USB product "O4-BENCHUNIT".
+    MATCHING_META = {"slot": "2",
+                     "usb_product_masked": device.mask_product("O4-BENCHUNIT")}
+
     def _transport(self, **kw):
         return BlockFakeTransport(block=b"\x00" * PART_SIZE, **kw)
 
@@ -73,12 +83,66 @@ class InstallTests(unittest.TestCase):
         self.assertIn("not for this partition", str(cm.exception))
 
     def test_refuses_a_backup_that_fails_the_structural_gate(self):
+        # The structural gate now runs exactly once, inside build_persistence_image
+        # (it is no longer duplicated in _validate_backup). Patching build.structural_gate
+        # to raise proves the build step still gates the stock it builds from, and that a
+        # gate failure refuses the install without writing anything.
         t = self._transport()
         with mock.patch.object(build, "structural_gate",
                                side_effect=build.BuildError("missing anchors")):
-            with self.assertRaises(duml.TransportError) as cm:
+            with self.assertRaises(build.BuildError) as cm:
                 install.run_install(t, self.backup, dry_run=True)
-        self.assertIn("not a valid stock vendor image", str(cm.exception))
+        self.assertIn("missing anchors", str(cm.exception))
+        self.assertEqual(t.write_calls, [])
+
+    # --- sidecar meta cross-check (refuse a backup from another unit/slot) -----
+    def _build_patches(self, built: bytes):
+        return (mock.patch.object(build, "structural_gate", return_value=None),
+                mock.patch.object(build, "build_persistence_image", fake_build(built)))
+
+    def test_refuses_a_backup_whose_meta_slot_differs(self):
+        self._write_meta({"slot": "1", "usb_product_masked": self.MATCHING_META["usb_product_masked"]})
+        t = self._transport()
+        with self.assertRaises(ops.Refused) as cm:
+            install.run_install(t, self.backup, dry_run=True)
+        self.assertTrue(any("slot" in r for r in cm.exception.reasons))
+        self.assertEqual(t.write_calls, [])
+
+    def test_refuses_a_backup_whose_meta_usb_product_differs(self):
+        self._write_meta({"slot": "2", "usb_product_masked": "O4-…ZZ"})
+        t = self._transport()
+        with self.assertRaises(ops.Refused) as cm:
+            install.run_install(t, self.backup, dry_run=True)
+        self.assertTrue(any("USB product" in r for r in cm.exception.reasons))
+        self.assertEqual(t.write_calls, [])
+
+    def test_a_matching_meta_proceeds(self):
+        self._write_meta(self.MATCHING_META)
+        t = self._transport()
+        built = b"\x5a" * PART_SIZE
+        g, b = self._build_patches(built)
+        with g, b:
+            result = install.run_install(t, self.backup, dry_run=True)
+        self.assertTrue(result.dry_run)
+        self.assertEqual(result.plan.image_sha256, ops.sha256(built))
+
+    def test_no_meta_file_proceeds(self):
+        # Backups predating the sidecar must still install — absence is not an error.
+        self.assertFalse(os.path.exists(self.backup + ".meta.json"))
+        t = self._transport()
+        built = b"\x5a" * PART_SIZE
+        g, b = self._build_patches(built)
+        with g, b:
+            result = install.run_install(t, self.backup, dry_run=True)
+        self.assertTrue(result.dry_run)
+
+    def test_a_malformed_meta_is_a_clear_error_not_a_crash(self):
+        self._write_meta("{ this is not json")
+        t = self._transport()
+        with self.assertRaises(duml.TransportError) as cm:
+            install.run_install(t, self.backup, dry_run=True)
+        self.assertIn("meta", str(cm.exception))
+        self.assertEqual(t.write_calls, [])
 
     # --- dry run --------------------------------------------------------------
     def test_dry_run_returns_a_plan_and_writes_nothing(self):
@@ -165,6 +229,39 @@ class InstallTests(unittest.TestCase):
                 self.assertFalse(any("reboot" in c for c in t.commands),
                                  "a failed verify must never reach the reboot")
                 self.assertTrue(t.ro, "a failed verify must leave the device read-only")
+
+    # --- reboot liveness (distinguish "already dead" from "reboot sent") -------
+    def test_a_dead_channel_before_reboot_fails_loudly_not_a_fake_reboot(self):
+        # The write + verify succeed, but the channel is already dead at the liveness
+        # probe. install must raise there — NOT swallow it and claim rebooted=True.
+        t = self._transport()
+        t.raise_on = "true"                 # the pre-reboot liveness probe fails
+        built = b"\x5a" * PART_SIZE
+        g, b = self._build_patches(built)
+        with g, b:
+            with self.assertRaises(duml.TransportError):
+                install.run_install(t, self.backup, dry_run=False, ack=install.RISK_ACK)
+        # The write itself landed and the device was left read-only ...
+        self.assertEqual(bytes(t.block), built)
+        self.assertTrue(t.ro, "a dead-channel probe must still leave the device read-only")
+        # ... but the reboot line was never issued and no reboot is claimed.
+        self.assertFalse(any("reboot" in c for c in t.commands),
+                         "a dead channel must not be reported as a reboot")
+
+    def test_a_reboot_that_drops_the_channel_is_still_success(self):
+        # Only the reboot line drops the channel (the probe succeeds). That remains a
+        # genuine reboot -> rebooted=True, and the probe ran before the reboot line.
+        t = self._transport()
+        t.raise_on = "reboot"               # only the reboot line drops the channel
+        built = b"\x5a" * PART_SIZE
+        g, b = self._build_patches(built)
+        with g, b:
+            result = install.run_install(t, self.backup, dry_run=False, ack=install.RISK_ACK)
+        self.assertTrue(result.rebooted)
+        self.assertIn("true", t.commands, "the liveness probe must run before the reboot")
+        self.assertLess(t.commands.index("true"),
+                        next(i for i, c in enumerate(t.commands) if "reboot" in c),
+                        "the liveness probe must precede the reboot line")
 
 
 if __name__ == "__main__":

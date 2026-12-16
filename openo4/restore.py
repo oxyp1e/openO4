@@ -45,5 +45,9 @@ def run_restore(transport: duml.Transport, image_path: str) -> RestoreResult:
     except build.BuildError as e:
         raise duml.TransportError(f"image does not look like a vendor partition: {e}") from e
 
+    # If a sidecar `<image>.meta.json` is present, refuse an image captured from a
+    # different unit/slot. Absent meta is fine (older backups predate the sidecar).
+    ops.check_meta_matches(image_path, ident)
+
     sha = ops.write_image_verified(transport, node, data)
     return RestoreResult(node=node, size=size, sha256=sha)

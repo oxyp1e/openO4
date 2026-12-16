@@ -8,13 +8,14 @@ monkeypatched to keep the test offline.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import tempfile
 import unittest
 from unittest import mock
 
-from openo4 import build, duml, ops, restore
+from openo4 import build, device, duml, ops, restore
 from tests._fakes import BlockFakeTransport, VENDOR_NODE
 
 
@@ -34,6 +35,15 @@ class RestoreTests(unittest.TestCase):
         with open(self.img, "wb") as f:
             f.write(data)
         return self.img
+
+    def _write_meta(self, meta) -> None:
+        """Write a sidecar `<image>.meta.json`. `meta` is a dict (JSON) or raw str."""
+        with open(self.img + ".meta.json", "w") as f:
+            f.write(meta if isinstance(meta, str) else json.dumps(meta))
+
+    # The default bench unit: slot "2", USB product "O4-BENCHUNIT".
+    MATCHING_META = {"slot": "2",
+                     "usb_product_masked": device.mask_product("O4-BENCHUNIT")}
 
     def test_refuses_an_unrecognized_unit(self):
         t = BlockFakeTransport(block=b"\x00" * 1024,
@@ -81,6 +91,62 @@ class RestoreTests(unittest.TestCase):
         with self.assertRaises(duml.TransportError) as cm:
             restore.run_restore(t, os.path.join(self.tmp, "nope.img"))
         self.assertIn("image not found", str(cm.exception))
+
+    # --- sidecar meta cross-check (refuse an image from another unit/slot) -----
+    def test_refuses_an_image_whose_meta_slot_differs(self):
+        data = b"\x5a" * 1024
+        t = BlockFakeTransport(block=b"\x00" * 1024)
+        self._write_image(data)
+        self._write_meta({"slot": "1",
+                          "usb_product_masked": self.MATCHING_META["usb_product_masked"]})
+        with mock.patch.object(build, "structural_gate", return_value=None):
+            with self.assertRaises(ops.Refused) as cm:
+                restore.run_restore(t, self.img)
+        self.assertTrue(any("slot" in r for r in cm.exception.reasons))
+        self.assertEqual(t.write_calls, [])
+
+    def test_refuses_an_image_whose_meta_usb_product_differs(self):
+        data = b"\x5a" * 1024
+        t = BlockFakeTransport(block=b"\x00" * 1024)
+        self._write_image(data)
+        self._write_meta({"slot": "2", "usb_product_masked": "O4-…ZZ"})
+        with mock.patch.object(build, "structural_gate", return_value=None):
+            with self.assertRaises(ops.Refused) as cm:
+                restore.run_restore(t, self.img)
+        self.assertTrue(any("USB product" in r for r in cm.exception.reasons))
+        self.assertEqual(t.write_calls, [])
+
+    def test_a_matching_meta_proceeds(self):
+        data = b"\x5a" * 1024
+        t = BlockFakeTransport(block=b"\x00" * 1024)
+        self._write_image(data)
+        self._write_meta(self.MATCHING_META)
+        with mock.patch.object(build, "structural_gate", return_value=None):
+            result = restore.run_restore(t, self.img)
+        self.assertEqual(t.write_calls, [(VENDOR_NODE, data)])
+        self.assertEqual(result.sha256, ops.sha256(data))
+
+    def test_no_meta_file_proceeds(self):
+        # Images predating the sidecar must still restore — absence is not an error.
+        data = b"\x5a" * 1024
+        t = BlockFakeTransport(block=b"\x00" * 1024)
+        self._write_image(data)
+        self.assertFalse(os.path.exists(self.img + ".meta.json"))
+        with mock.patch.object(build, "structural_gate", return_value=None):
+            result = restore.run_restore(t, self.img)
+        self.assertEqual(t.write_calls, [(VENDOR_NODE, data)])
+        self.assertEqual(result.sha256, ops.sha256(data))
+
+    def test_a_malformed_meta_is_a_clear_error_not_a_crash(self):
+        data = b"\x5a" * 1024
+        t = BlockFakeTransport(block=b"\x00" * 1024)
+        self._write_image(data)
+        self._write_meta("{ this is not json")
+        with mock.patch.object(build, "structural_gate", return_value=None):
+            with self.assertRaises(duml.TransportError) as cm:
+                restore.run_restore(t, self.img)
+        self.assertIn("meta", str(cm.exception))
+        self.assertEqual(t.write_calls, [])
 
 
 if __name__ == "__main__":

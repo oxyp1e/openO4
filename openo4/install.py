@@ -3,8 +3,10 @@
 Order is the safety design:
 
   1. gate            refuse unless the unit is the tested surface
-  2. check backup    a valid stock vendor image, right size, right structure
-  3. build           produce the persistence image offline (build.py re-gates + verifies)
+  2. check backup    the backup exists, is the right size, and matches this unit's
+                     sidecar meta (if any); the structural gate is left to step 3
+  3. build           produce the persistence image offline (build.py gates the stock
+                     it builds from, tree-diffs, and e2fscks)
   4. dry-run         default: print the plan and change NOTHING
   5. --yes + --ack   require the typed risk acknowledgement to proceed
   6. write+verify    setrw -> write -> setro -> readback hash-compare (ops.write_image_verified)
@@ -55,10 +57,8 @@ def _validate_backup(transport: duml.Transport, backup_path: str, node: str) -> 
         raise duml.TransportError(
             f"backup size {bsize} != {node} size {psize}; this backup is not for this partition"
         )
-    try:
-        build.structural_gate(backup_path)
-    except build.BuildError as e:
-        raise duml.TransportError(f"backup is not a valid stock vendor image: {e}") from e
+    # NB: the structural gate is NOT run here. `build.build_persistence_image` (below)
+    # gates the stock it builds from, so a second call here would be redundant.
     with open(backup_path, "rb") as f:
         return psize, ops.sha256(f.read())
 
@@ -69,6 +69,9 @@ def run_install(transport: duml.Transport, backup_path: str,
     node = ident.vendor_node
 
     size, backup_sha = _validate_backup(transport, backup_path, node)
+    # If the backup carries a sidecar meta, refuse one captured from a different
+    # unit/slot before we build from it. Absent meta is fine (not an error).
+    ops.check_meta_matches(backup_path, ident)
 
     with tempfile.TemporaryDirectory() as td:
         modified = os.path.join(td, "vendor-persist.img")
@@ -94,8 +97,15 @@ def run_install(transport: duml.Transport, backup_path: str,
 
         written = ops.write_image_verified(transport, node, data)
 
+        # Liveness probe before the reboot. The reboot command drops the channel, so we
+        # SWALLOW a TransportError on that line and report `rebooted=True`. But a channel
+        # that was already dead would raise there too and be mistaken for a reboot. Issue
+        # a trivial command first: if it raises, the channel is already gone, so we fail
+        # loudly here instead of claiming a reboot we never sent.
+        transport.run("true", timeout=8.0)
+
         # Verified on the partition; activate it. The reboot drops the channel, so a
-        # transport error here is the reboot taking effect, not a failure.
+        # transport error on THIS line is the reboot taking effect, not a failure.
         try:
             transport.run("setprop sys.powerctl reboot; reboot", timeout=8.0)
         except duml.TransportError:

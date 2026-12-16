@@ -118,6 +118,9 @@ def _device_op(fn) -> int:
         for why in e.reasons:
             print(f"  - {why}", file=sys.stderr)
         return 3
+    except build.BuildError as e:
+        print(f"openo4: {e}", file=sys.stderr)
+        return 1
     except duml.TransportError as e:
         print(f"openo4: {e}", file=sys.stderr)
         return 1
