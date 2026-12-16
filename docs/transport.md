@@ -135,12 +135,15 @@ first, kills only with `--yes`, and kills the loop before the child).
 - Teardown: after a spawned run, the listener loop (`sh -c 'while true; …' o4ctl-10000`) and
   its port are both gone — confirmed from a second channel (`/proc/net/tcp` and `/proc/<pid>`).
 
-**Still assumed:**
+**Also verified live — 2026-12-16, openO4 `backup`/`restore` round-trip (idempotent, zero net change):**
 
-- The `busybox nc -l -p <port> | dd of=<node>` write composition. The record proves the raw
-  `nc`→`dd` write and the `nc -l -p … -e` listener separately, not this pipe verbatim. Fallback if
-  it misbehaves: plain redirection, `busybox nc -l -p <port> > <node>`.
-- A full 64 MiB chunked read — only a single 4 KiB read has run live.
+- A full **64 MiB `read_partition`** of `/dev/block/mmcblk0p18` → sha `af2c0cd5…` (matches the
+  installed persistence image, and the host-side file byte-for-byte).
+- The **`busybox nc -l -p <port> | dd of=<node>` write composition**: `restore` wrote all 64 MiB
+  back and `ops.write_image_verified` read it back — hash matched. The recovery write path works
+  end to end; the `nc > <node>` fallback was not needed.
+
+**Still assumed:**
 - The `0x001f` (ADB) composite path: the live test ran in `0x0020`. Both layouts symlink `ffs.bulk`
   at `f3`, so the endpoints should be unchanged, but that is inference from the stock rc, not
   measurement.
