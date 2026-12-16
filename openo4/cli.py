@@ -22,7 +22,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from . import __version__
+from . import __version__, device, duml
 
 RISK_ACK = "I ACCEPT THE BRICK RISK"
 
@@ -35,13 +35,79 @@ def _todo(name: str) -> int:
 # --- command handlers (stubs; filled in phases 1-3) ---
 
 def cmd_detect(args: argparse.Namespace) -> int:
-    # Phase 1: enumerate DJI USB, open DUML, read identity, FAIL-CLOSED firmware gate.
-    return _todo("detect")
+    """Identify the unit and print a fail-closed verdict. Read-only."""
+    transport = _open()
+    if transport is None:
+        return 1
+    try:
+        ident = device.read_identity(transport)
+    finally:
+        transport.close()
+
+    print(f"unit      : {ident.usb_product} (usb), serial {device.mask_serial(ident.usb_serial)}")
+    print(f"product   : {ident.product}")
+    print(f"firmware  : {ident.firmware}   (tested: {', '.join(sorted(device.TESTED_FIRMWARE))})")
+    print(f"slot      : {ident.slot}   system={ident.system_source} {ident.system_fs}"
+          f"{',' + ','.join(sorted(ident.system_options)) if ident.system_options else ''}")
+    print(f"            vendor={ident.vendor_source} {ident.vendor_fs}"
+          f"{',' + ','.join(sorted(ident.vendor_options)) if ident.vendor_options else ''}")
+    print(f"dm-verity : veritymode={ident.veritymode} verity={ident.verity} "
+          f"(from /proc/cmdline; no live table query on this firmware)")
+
+    reasons = device.gate(ident)
+    if reasons:
+        print("\nREFUSED — this unit is outside the tested surface:", file=sys.stderr)
+        for why in reasons:
+            print(f"  - {why}", file=sys.stderr)
+        print("Writes stay refused. Read-only commands still work.", file=sys.stderr)
+        return 3
+
+    print("\nRECOGNIZED — identity, layout and mounts match COMPAT.md. Writes are gated, not yet safe.")
+    return 0
 
 
 def cmd_status(args: argparse.Namespace) -> int:
-    # Phase 1: report whether persistence is installed + current adb/selinux/verity state.
-    return _todo("status")
+    """Report persistence + adb/selinux/verity state. Read-only."""
+    transport = _open()
+    if transport is None:
+        return 1
+    try:
+        ident = device.read_identity(transport)
+        state = device.read_state(transport, ident)
+    finally:
+        transport.close()
+
+    print(f"shell     : {state.inspector}")
+    print(f"persistence: {'INSTALLED' if state.persistence_installed else 'not installed'}"
+          f"   (script {'yes' if state.script_present else 'no'},"
+          f" init stanza {'yes' if state.stanza_present else 'no'})")
+    print(f"usb config: {state.usb_config or '(unset)'}")
+    print(f"adb root  : {state.adb_root or '(unset)'}   tcp port: {state.adb_tcp_port or '(unset)'}")
+    print(f"selinux   : {_selinux_word(state.selinux)}")
+    print(f"vendor    : {ident.vendor_node or '(unknown slot)'} ro flag "
+          f"{state.vendor_ro_flag or '(unreadable)'}")
+    print(f"dm-verity : veritymode={ident.veritymode or '(unset)'} verity={ident.verity or '(unset)'}")
+
+    pending = [why for why in device.gate(ident)]
+    print(f"gate      : {'recognized' if not pending else 'REFUSED (' + str(len(pending)) + ' reason(s))'}")
+    return 0 if not pending else 3
+
+
+def _selinux_word(raw: str) -> str:
+    if raw in {"1", "Enforcing"}:
+        return "enforcing"
+    if raw in {"0", "Permissive"}:
+        return "PERMISSIVE"
+    return f"unknown ({raw or 'no answer'})"
+
+
+def _open() -> "duml.Transport | None":
+    """Open the transport, turning the usual failures into one actionable line."""
+    try:
+        return duml.open_transport()
+    except duml.TransportError as e:
+        print(f"openo4: cannot reach the unit: {e}", file=sys.stderr)
+        return None
 
 
 def cmd_shell(args: argparse.Namespace) -> int:

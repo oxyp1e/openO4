@@ -43,6 +43,20 @@ openo4 install --yes          # requires the backup + typed risk ack
 openo4 restore stock.img
 ```
 
+## What works today
+
+Honest status — this is a scaffold being filled in, phase by phase:
+
+| Command | State |
+|---|---|
+| `detect` | **implemented** — read-only identity + fail-closed gate |
+| `status` | **implemented** — read-only persistence / adb / SELinux / verity report |
+| `shell`, `backup`, `restore`, `build`, `install` | not implemented yet (they exit with `not yet implemented (scaffold)`) |
+
+`detect` and `status` are verified against the bench unit over the DUML transport
+(see [`docs/transport.md`](docs/transport.md)); the transport's read path is verified live, its **write**
+path is not yet. Treat every other command as absent until it lands.
+
 ## How it works
 
 See [`docs/mechanism.md`](docs/mechanism.md) (what the edit is) and [`docs/method.md`](docs/method.md) (the
