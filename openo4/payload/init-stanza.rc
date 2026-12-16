@@ -1,0 +1,12 @@
+# openO4 — appended to /vendor/etc/init/init.e3t.usb.rc (no existing stanza is touched).
+# The service execs the script DIRECTLY (not via /system/bin/sh), so the SELinux
+# entrypoint check lands on the script's system_file label, which dji_services allows.
+# Started after the DJI system init completes (this unit sets no sys.boot_completed).
+
+service usb_adb_boot /vendor/bin/usb_adb_boot.sh
+    disabled
+    oneshot
+    seclabel u:r:dji_services:s0
+
+on property:init.svc.start_dji_system=stopped
+    start usb_adb_boot

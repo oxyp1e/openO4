@@ -20,9 +20,9 @@ That is the entire tested surface: **one unit, one firmware.** Treat everything 
 - The structure of the files openO4 will edit (`/vendor/etc/init/init.e3t.usb.rc` + the expected labels). If the
   layout differs, openO4 refuses rather than guessing.
 
-## Contributing a test report
+## Adding a firmware (personal use)
 
-If you run `detect` on a different firmware and want to help widen support: open an issue with the (sanitized)
-`detect` output — **no serials, no firmware dumps, no calibration data**. Do **not** run `install` on an
-untested firmware hoping it works; that is the brick path. Support for a new firmware means someone verifies the
-`backup`/`restore` round-trip on a disposable unit of that version first.
+This is a private/personal tool. To widen it to another firmware on your own units: capture the `detect` output,
+then **verify the `backup`/`restore` round-trip on a disposable unit of that version first**. Do **not** run
+`install` on an untested firmware hoping it works — that is the brick path. Record new tested versions in the
+table above. Never commit serials, firmware dumps, or calibration data.
