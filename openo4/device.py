@@ -183,7 +183,18 @@ def read_state(transport: duml.Transport, ident: Identity) -> State:
 
 
 def mask_serial(serial: str) -> str:
-    """iSerial identifies a unit; show enough to compare, not enough to leak."""
+    """A hardware id; show enough to compare, not enough to leak."""
     if not serial:
         return "(none)"
     return f"{serial[:4]}…{serial[-2:]}" if len(serial) > 8 else "…"
+
+
+def mask_product(product: str) -> str:
+    """iProduct embeds the production serial on this hardware (``O4-<serial>``);
+    keep the model prefix, mask the serial tail."""
+    if not product:
+        return "(none)"
+    head, sep, tail = product.partition("-")
+    if sep and len(tail) > 4:
+        return f"{head}-…{tail[-2:]}"
+    return mask_serial(product)

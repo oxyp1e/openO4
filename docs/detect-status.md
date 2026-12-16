@@ -76,11 +76,11 @@ The transport is closed on every path, including the refusal paths.
 
 ## Verified live — 2026-12-16
 
-Bench unit `O4-9BTKN5N00100Y8`, firmware `01.00.04.00`, composite `2ca3:0020`:
+Bench unit `O4-…Y8`, firmware `01.00.04.00`, composite `2ca3:0020`:
 
 ```
 $ openo4 detect
-unit      : O4-9BTKN5N00100Y8 (usb), serial 1234…EF
+unit      : O4-…Y8 (usb), serial 1234…EF
 product   : e3t_za530
 firmware  : 01.00.04.00   (tested: 01.00.04.00)
 slot      : 2   system=/dev/block/dm-0 ext4,relatime,ro,seclabel

@@ -39,7 +39,7 @@ def cmd_detect(args: argparse.Namespace) -> int:
     finally:
         transport.close()
 
-    print(f"unit      : {ident.usb_product} (usb), serial {device.mask_serial(ident.usb_serial)}")
+    print(f"unit      : {device.mask_product(ident.usb_product)} (usb), serial {device.mask_serial(ident.usb_serial)}")
     print(f"product   : {ident.product}")
     print(f"firmware  : {ident.firmware}   (tested: {', '.join(sorted(device.TESTED_FIRMWARE))})")
     print(f"slot      : {ident.slot}   system={ident.system_source} {ident.system_fs}"

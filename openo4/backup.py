@@ -59,8 +59,8 @@ def run_backup(transport: duml.Transport, out_path: str) -> BackupResult:
         "sha256": sha,
         "product": ident.product,
         "firmware": ident.firmware,
-        "usb_product": ident.usb_product,
-        # serial is identifying; store a masked form only.
+        # both USB ids are masked: iProduct embeds the production serial.
+        "usb_product_masked": device.mask_product(ident.usb_product),
         "usb_serial_masked": device.mask_serial(ident.usb_serial),
         "captured_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }

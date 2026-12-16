@@ -122,7 +122,7 @@ first, kills only with `--yes`, and kills the loop before the child).
 
 ## Verified vs assumed
 
-**Verified live** — 2026-12-16, bench unit `O4-9BTKN5N00100Y8`, firmware `01.00.04.00`, composite
+**Verified live** — 2026-12-16, bench unit `O4-…Y8`, firmware `01.00.04.00`, composite
 `2ca3:0020`, via `tools/smoke_transport.py`:
 
 - USB discovery of the DUML bulk interface (`0x04`/`0x85`, unbound and claimable), the handshake,
