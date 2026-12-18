@@ -28,3 +28,6 @@ venv/
 *.swp
 .idea/
 .vscode/
+
+# DJI firmware blobs — large, not for redistribution
+firmware/

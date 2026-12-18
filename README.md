@@ -31,6 +31,16 @@ Recovery-first by design.
    **only reboots if it matches** — a partial write never reaches a reboot.
 4. Every unknown firmware / identity mismatch is a **hard stop**.
 
+## Requirements
+
+- **Linux host only.** The transport brings up the unit's RNDIS interface (`ip addr add …`) and talks USB
+  via `pyusb` — both Linux-only. **macOS and Windows are not implemented** and are out of scope for now.
+- `pyusb` (pulled in as a dependency) + USB access to the unit; RNDIS bring-up needs `CAP_NET_ADMIN` (the
+  one-time `ip` setup run as root).
+- `e2fsprogs` on `PATH` — `build` shells out to `debugfs` and `e2fsck`.
+
+See [`docs/method.md`](docs/method.md) for the full requirements and the command-by-command method.
+
 ## Quickstart (Linux host, unit on USB)
 
 ```sh
@@ -67,15 +77,17 @@ Everything stays fail-closed on any unit/firmware outside that one tested surfac
 at boot; `/vendor/bin/usb_adb_boot.sh` is the script it runs. `/system` is never touched — it is
 dm-verity sealed with a key nobody here has.
 
-Device access is a two-hop channel (DUML to start a shell, then TCP to use it). Both are documented:
+Device access is a two-hop channel (DUML to start a shell, then TCP to use it). The full write-up:
 
+- [`docs/mechanism.md`](docs/mechanism.md) — how it works under the hood: the additive `/vendor` edit, the
+  SELinux-enforcing init service, why `/system` dm-verity is untouched, the offline `debugfs` build, and the
+  DUML→TCP-over-RNDIS transport
+- [`docs/method.md`](docs/method.md) — the command surface and the end-to-end method (what to run, in what
+  order, and why each guard exists), plus host requirements
 - [`docs/transport.md`](docs/transport.md) — the channel: DUML framing, partition I/O, port discovery, teardown
 - [`docs/detect-status.md`](docs/detect-status.md) — the read-only commands: queries, the fail-closed gate, exit codes
 - [`docs/install.md`](docs/install.md) — the write commands: backup/restore/install, the safe-write + recovery-first flow
 - [`docs/notes.md`](docs/notes.md) — design notes & known wrinkles: the one sanctioned write, bugs found/fixed, the defensive branches
-
-`docs/mechanism.md` and `docs/method.md` are referenced by earlier revisions of this README and are
-**not written yet** — that write-up is part of the later phases.
 
 ## Scope & limits
 

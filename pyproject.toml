@@ -23,3 +23,9 @@ openo4 = "openo4.cli:main"
 
 [tool.setuptools]
 packages = ["openo4"]
+
+# Runtime data files loaded via Path(__file__).parent / "payload". Without this
+# they are NOT shipped in the built wheel/sdist, and `build`/`install` break at
+# runtime (FileNotFoundError on usb_adb_boot.sh / init-stanza.rc).
+[tool.setuptools.package-data]
+openo4 = ["payload/*.sh", "payload/*.rc"]
