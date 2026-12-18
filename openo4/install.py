@@ -12,6 +12,12 @@ Order is the safety design:
   6. write+verify    setrw -> write -> setro -> readback hash-compare (ops.write_image_verified)
   7. reboot          only reached if the readback matched
 
+The boot `variant` (default "adb") is passed straight to `build.build_persistence_image`;
+it selects which init stanza is planted ("adb" = openO4's own script + stanza; "tgd" =
+a stanza that execs tinkerglass `tgd boot` and plants no script). It changes only what the
+offline build produces and its pinned change set — the gate, backup check, write+verify
+and reboot ordering above are identical for every variant.
+
 Post-reboot confirmation is `openo4 status` (persistence shows INSTALLED and adbd
 comes up on its own). install does not try to ride the reboot itself: the channel
 drops, so chasing it adds failure modes without adding safety.
@@ -64,7 +70,8 @@ def _validate_backup(transport: duml.Transport, backup_path: str, node: str) -> 
 
 
 def run_install(transport: duml.Transport, backup_path: str,
-                dry_run: bool = True, ack: str | None = None) -> InstallResult:
+                dry_run: bool = True, ack: str | None = None,
+                variant: str = build.DEFAULT_VARIANT) -> InstallResult:
     ident = ops.require_recognized(transport)
     node = ident.vendor_node
 
@@ -75,7 +82,7 @@ def run_install(transport: duml.Transport, backup_path: str,
 
     with tempfile.TemporaryDirectory() as td:
         modified = os.path.join(td, "vendor-persist.img")
-        built = build.build_persistence_image(backup_path, modified)   # re-gates + tree-diff + e2fsck
+        built = build.build_persistence_image(backup_path, modified, variant=variant)   # re-gates + tree-diff + e2fsck
         with open(modified, "rb") as f:
             data = f.read()
 

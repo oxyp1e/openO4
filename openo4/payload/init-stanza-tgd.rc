@@ -1,0 +1,14 @@
+# openO4 — appended to /vendor/etc/init/init.e3t.usb.rc (no existing stanza is touched).
+# The "tgd" variant hands boot-time startup to tinkerglass: the service execs
+# `tgd boot` from the tinkerglass payload tree instead of openO4's own script, so
+# no usb_adb_boot.sh is planted (tinkerglass owns that path via its rescue core).
+# seclabel u:r:dji_services:s0 is the domain tgd runs in — required for the entrypoint.
+# Started after the DJI system init completes (this unit sets no sys.boot_completed).
+
+service tinkerglass_boot /vendor/tinkerglass/current/bin/tgd boot
+    disabled
+    oneshot
+    seclabel u:r:dji_services:s0
+
+on property:init.svc.start_dji_system=stopped
+    start tinkerglass_boot

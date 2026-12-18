@@ -24,8 +24,9 @@ PART_SIZE = 4096
 def fake_build(built_blob: bytes, changed=("+bin/usb_adb_boot.sh",
                                           "~etc/init/init.e3t.usb.rc")):
     """Stand in for build.build_persistence_image: write a known blob, return a
-    BuildResult — no debugfs, no device."""
-    def _impl(stock_img, out_img):
+    BuildResult — no debugfs, no device. Accepts the `variant` kwarg that
+    run_install threads through so the install-layer tests stay device-free."""
+    def _impl(stock_img, out_img, variant=build.DEFAULT_VARIANT):
         with open(out_img, "wb") as f:
             f.write(built_blob)
         return build.BuildResult(out_path=out_img, sha256=ops.sha256(built_blob),
@@ -142,6 +143,31 @@ class InstallTests(unittest.TestCase):
         with self.assertRaises(duml.TransportError) as cm:
             install.run_install(t, self.backup, dry_run=True)
         self.assertIn("meta", str(cm.exception))
+        self.assertEqual(t.write_calls, [])
+
+    # --- boot variant threading ----------------------------------------------
+    def test_variant_defaults_to_adb_and_is_passed_to_build(self):
+        t = self._transport()
+        built = b"\x5a" * PART_SIZE
+        with mock.patch.object(build, "structural_gate", return_value=None), \
+             mock.patch.object(build, "build_persistence_image",
+                               side_effect=fake_build(built)) as bpi:
+            install.run_install(t, self.backup, dry_run=True)
+        self.assertEqual(bpi.call_args.kwargs.get("variant"), "adb")
+
+    def test_tgd_variant_is_threaded_through_and_reports_one_file_change(self):
+        # The install layer must pass variant="tgd" to the offline builder and
+        # surface the builder's (1-file) change set unchanged.
+        t = self._transport()
+        built = b"\x5a" * PART_SIZE
+        tgd_build = fake_build(built, changed=("~etc/init/init.e3t.usb.rc",))
+        with mock.patch.object(build, "structural_gate", return_value=None), \
+             mock.patch.object(build, "build_persistence_image",
+                               side_effect=tgd_build) as bpi:
+            result = install.run_install(t, self.backup, dry_run=True, variant="tgd")
+        self.assertEqual(bpi.call_args.kwargs.get("variant"), "tgd")
+        self.assertEqual(result.plan.changed_files, ["~etc/init/init.e3t.usb.rc"])
+        self.assertNotIn("+bin/usb_adb_boot.sh", result.plan.changed_files)
         self.assertEqual(t.write_calls, [])
 
     # --- dry run --------------------------------------------------------------

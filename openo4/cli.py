@@ -179,7 +179,7 @@ def cmd_restore(args: argparse.Namespace) -> int:
 def cmd_build(args: argparse.Namespace) -> int:
     """Offline: produce the persistence image from a stock vendor.img. No device."""
     try:
-        r = build.build_persistence_image(args.stock, args.out)
+        r = build.build_persistence_image(args.stock, args.out, variant=args.boot)
     except build.BuildError as e:
         print(f"openo4 build: {e}", file=sys.stderr)
         return 1
@@ -192,7 +192,7 @@ def cmd_build(args: argparse.Namespace) -> int:
 
 def cmd_install(args: argparse.Namespace) -> int:
     def go(t: duml.Transport) -> None:
-        r = install.run_install(t, args.backup, dry_run=args.dry_run, ack=args.ack)
+        r = install.run_install(t, args.backup, dry_run=args.dry_run, ack=args.ack, variant=args.boot)
         p = r.plan
         print("plan:")
         print(f"  partition  : {p.node} ({p.size} bytes)")
@@ -232,6 +232,8 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("build", help="produce the persistence image offline (no device write)")
     s.add_argument("--stock", required=True, help="stock vendor.img to base the modification on")
     s.add_argument("-o", "--out", required=True, help="output (modified) image path")
+    s.add_argument("--boot", choices=sorted(build.VARIANTS), default=build.DEFAULT_VARIANT,
+                   help="boot variant: 'adb' (openO4 script + stanza, default) or 'tgd' (tinkerglass tgd boot stanza only)")
     s.set_defaults(func=cmd_build)
 
     s = sub.add_parser("install", help="write persistence (gated; dry-run by default)")
@@ -239,6 +241,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--dry-run", action="store_true", default=True, help="show the plan, change nothing (default)")
     s.add_argument("--yes", dest="dry_run", action="store_false", help="actually write (requires typed risk ack)")
     s.add_argument("--ack", default=None, help=f'risk acknowledgement; must equal: "{RISK_ACK}"')
+    s.add_argument("--boot", choices=sorted(build.VARIANTS), default=build.DEFAULT_VARIANT,
+                   help="boot variant: 'adb' (openO4 script + stanza, default) or 'tgd' (tinkerglass tgd boot stanza only)")
     s.set_defaults(func=cmd_install)
 
     return p
